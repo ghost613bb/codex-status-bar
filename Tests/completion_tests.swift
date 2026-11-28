@@ -4,6 +4,16 @@ import SQLite3
 @main
 struct CompletionTests {
     static func main() throws {
+        let sessionID = UUID().uuidString
+        let expectedLink = "codex://threads/\(sessionID.lowercased())"
+        for turnID in ["first", "second"] {
+            let task = FinishedTurn(sessionID: sessionID, turnID: turnID, completedAt: 1, project: "project")
+            precondition(task.conversationURL?.absoluteString == expectedLink)
+        }
+        for invalidID in ["", "new", "123456", sessionID + "?prompt=test"] {
+            let task = FinishedTurn(sessionID: invalidID, turnID: sessionID, completedAt: 1, project: "project")
+            precondition(task.conversationURL == nil)
+        }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: dir) }

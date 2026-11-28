@@ -193,7 +193,16 @@ final class StatusController: NSObject, NSMenuDelegate {
             if !task.turnID.isEmpty && completions.recent.filter({ $0.sessionID == task.sessionID }).count > 1 {
                 title += "　#\(task.turnID.suffix(4))"
             }
-            menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            if let url = task.conversationURL {
+                item.target = self
+                item.action = #selector(openCompletedConversation(_:))
+                item.representedObject = url
+                item.toolTip = "在 Codex 中打开此会话"
+            } else {
+                item.toolTip = "这条记录缺少有效的 Codex 会话编号"
+            }
+            menu.addItem(item)
         }
 
         menu.addItem(.separator())
@@ -292,6 +301,31 @@ final class StatusController: NSObject, NSMenuDelegate {
     }
 
     @objc func quit() { NSApp.terminate(nil) }
+
+    @objc func openCompletedConversation(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        let workspace = NSWorkspace.shared
+        guard let app = workspace.urlForApplication(withBundleIdentifier: "com.openai.codex") else {
+            showConversationOpenError("请确认已安装 Codex 桌面应用。")
+            return
+        }
+        workspace.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            if let error = error {
+                DispatchQueue.main.async {
+                    self.showConversationOpenError(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func showConversationOpenError(_ detail: String) {
+        let alert = NSAlert()
+        alert.messageText = "无法打开 Codex 会话"
+        alert.informativeText = detail
+        alert.addButton(withTitle: "好")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
 
     // Prefer the Codex desktop app if it's installed; otherwise fall back to running
     // `codex` in Terminal.app. The app is looked up by bundle id via LaunchServices so

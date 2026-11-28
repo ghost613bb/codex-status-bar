@@ -7,6 +7,12 @@ struct FinishedTurn: Equatable {
     var project: String
 
     var shortID: String { String(sessionID.suffix(6)) }
+    // 同一会话的多个完成回合都跳回同一个聊天。
+    var conversationURL: URL? {
+        guard let id = UUID(uuidString: sessionID) else { return nil }
+        return URL(string: "codex://threads/\(id.uuidString.lowercased())")
+    }
+
     var alertName: String {
         guard !project.isEmpty else { return shortID }
         let shortProject = project.count > 7 ? String(project.prefix(6)) + "…" : project
