@@ -1,137 +1,68 @@
-# Codex Status Bar
+# 奶龙 Codex 状态栏
 
-本地构建默认用奶龙的五个循环 GIF显示空闲、思考、执行工具、等待授权和完成。点击菜单栏图标可以在「奶龙」、Accent 和 System 之间切换。开启 macOS「减弱动态效果」时显示静态图片。替换 `assets/milk-dragon/` 中对应状态的 GIF 和备用 PNG 并重新构建即可换图。下方截图展示上游的经典图标。
+在 Mac 上同时跑几个 Codex 任务时，抬头看一眼菜单栏就能知道进度。每完成一个回合，奶龙会举手 **4 秒**，响一声提示音，并显示还有几个会话在运行。错过提醒后，点奶龙 → **最近完成** → 选中任务，就能回到对应的 Codex 桌面会话。
 
-每个任务完成后，奶龙举手四秒，显示会话短号及仍在运行的会话数。每条提醒开始时播放一声 macOS 的 Glass 提示音；点击奶龙可在菜单里开关「完成提示音」。同时完成的任务依次提醒。点击奶龙，在「最近完成」查看最近十个回合的项目、会话短号和完成时间。
+| 空闲 | 思考中 | 用工具 | 待授权 | 已完成 |
+| :---: | :---: | :---: | :---: | :---: |
+| <img src="assets/milk-dragon/idle.gif" height="64" alt="奶龙眨眼"> | <img src="assets/milk-dragon/thinking.gif" height="64" alt="奶龙托腮歪头"> | <img src="assets/milk-dragon/tool.gif" height="64" alt="奶龙双手交替敲动"> | <img src="assets/milk-dragon/permission.gif" height="64" alt="奶龙举起橙色感叹号"> | <img src="assets/milk-dragon/done.gif" height="64" alt="奶龙举手，身旁出现绿色对勾"> |
 
-A tiny macOS menu bar app that shows the **Codex CLI's live status**: an animated spinner while it is thinking or running a tool, an amber dot when it is awaiting your approval, and the elapsed time of the current turn. It sits next to your battery and clock and stays out of the way — no window, no dock icon, no usage dashboards.
+## 安装奶龙版
 
-> Built so you can tab away during a long "thinking" stretch and still see, at a glance, whether Codex is working, waiting on you, or done.
-
-| Dark mode | Light mode |
-|---|---|
-| ![Codex Status Bar thinking with timer and menu controls in dark mode](assets/screenshots/codex-status-bar-dark.png) | ![Codex Status Bar thinking with timer and menu controls in light mode](assets/screenshots/codex-status-bar-light.png) |
-
-## What it shows
-
-- **Thinking / running a tool** — an animated spinner, with a live `1m 1s` timer.
-- **Tool labels** — a short label for the current action (`Editing`, `Reading`, `Running command`, `Using tool`, …).
-- **Awaiting approval** — an amber dot when Codex fires a `PermissionRequest`.
-- **Idle / done** — the spinner rests when there is nothing to do.
-
-Icon color can be **Accent** (`#4D8FFF`) or **System** (adaptive black/white, like your other menu bar icons). The elapsed timer can be toggled off. Both choices are saved in preferences.
-
-| Running command | Timer hidden |
-|---|---|
-| ![Codex Status Bar showing the Running command tool label with an elapsed timer](assets/screenshots/codex-status-bar-running-command.png) | ![Codex Status Bar showing the thinking label with the elapsed timer hidden](assets/screenshots/codex-status-bar-thinking.png) |
-
-| Awaiting permission | Menu controls |
-|---|---|
-| ![Codex Status Bar showing the amber awaiting permission state](assets/screenshots/codex-status-bar-awaiting-permission.png) | ![Codex Status Bar settings menu with Open Codex, Show timer, Accent, System, and Quit](assets/screenshots/codex-status-bar-menu-controls.png) |
-
-## Where it works
-
-This is a **Codex CLI** indicator, driven by Codex hooks.
-
-| Surface | Tracked? |
-|---|---|
-| Codex CLI (terminal) | ✅ |
-| Codex desktop app | ✅ |
-| Codex VS Code / IDE extension | ✅ |
-
-All three run through the same Codex hook system — the desktop app and the VS Code extension drive it through the `codex` app-server. Hook firing was verified directly on each surface (confirmed via the session `originator` tag): the terminal CLI (`codex_exec`), the VS Code extension (`codex_vscode`), and the desktop app (`Codex Desktop`).
-
-## One-time setup: trust the hooks
-
-Codex reviews command hooks before it will run them. The first time Codex sees the Codex Status Bar hooks, it asks you to approve them in a one-time startup trust review:
-
-1. After installing (below), run `codex` once.
-2. Approve the Codex Status Bar hooks when Codex shows the startup trust review.
-3. The desktop fallback can still show a running or recently completed turn. Tool and permission details require the hooks.
-
-Approval is tied to the exact contents of the hooks. **Updating the app can change the hooks, which requires approving them again** on the next `codex` start. This is a one-time step per version, not something you do every session.
-
-## Requirements
-
-- macOS 12+
-- [Codex CLI](https://github.com/openai/codex) — hooks are default-on since v0.137 (codex-cli 0.137.0+)
-- Node.js (used by the lightweight hook scripts)
-
-## Install — DMG
-
-1. Download the latest `CodexStatusBar.dmg` from the [Releases page](https://github.com/KiwiGaze/codex-status-bar/releases/latest).
-2. Open it and drag **Codex Status Bar** into Applications.
-3. Launch it once — on first launch it wires up the Codex hooks for you automatically (via the bundled installer).
-4. Start (or restart) `codex` and **trust the hooks** in the startup review (see [One-time setup](#one-time-setup-trust-the-hooks)). The spinner appears whenever Codex is running.
-
-> The DMG is signed and notarized, so it opens normally — no Gatekeeper warning, no right-click needed.
-
-If first-launch setup ever does not take, you can run it manually:
+需要 macOS 12 或更高版本、Codex 和 Node.js。从源码构建还需要 Xcode 命令行工具，可用 `xcode-select --install` 安装。会话跳转需要本机安装 Codex 桌面应用。
 
 ```bash
-node "/Applications/Codex Status Bar.app/Contents/Resources/install.js"
+git clone https://github.com/ghost613bb/codex-status-bar.git
+cd codex-status-bar
+./build.sh
+mkdir -p "$HOME/Applications"
+ditto "build/Codex Status Bar.app" "$HOME/Applications/Codex Status Bar.app"
+open "$HOME/Applications/Codex Status Bar.app"
 ```
 
-## Install — Codex plugin
+首次打开时，应用会把状态脚本装到 `~/.codex/statusbar/`，并把自己的 hook 合并进 `~/.codex/hooks.json`。如果已有配置，首次安装会备份到 `~/.codex/hooks.json.bak-statusbar`。在终端启动一次 `codex`，按 Codex 的信任提示批准本项目的 hook，然后发起一个新任务。以后会话启动时，hook 会自动唤起奶龙。
 
-The repository ships a Codex plugin manifest under `.codex-plugin/`. Install it through Codex's plugin flow to wire up the hooks from inside Codex. You will still drag the app into Applications once (the plugin launches it on session start), and you will still trust the hooks on the next `codex` start.
-
-## Privacy — what the hooks read and write
-
-The hook scripts run locally and make **no network requests**. On each Codex event they read
-`session_id`, the current working directory (only its basename, shown as the project name),
-`turn_id` (when available), and `tool_name`, and they write status files under `~/.codex/statusbar/`
-(`states.d/`, `sessions.d/`). Setting `CODEX_STATUSBAR_DEBUG=1` additionally appends tool
-names and payload keys to `~/.codex/statusbar/hooks.log`. The app itself also appends turn-timeout
-records to `~/.codex/statusbar/app.log`. For desktop status the app opens the local `thread_history_1.sqlite` read-only and queries only turn IDs, ordering, status, and timestamps. To label finished tasks, it also reads the working directory for those sessions from the local `state_5.sqlite` and displays only the directory basename. Nothing leaves your machine.
-
-To remove everything: run the uninstaller (below) and delete `~/.codex/statusbar/`.
-
-## How it works
-
-Codex fires hooks on its lifecycle events. Small Node scripts write the current status to per-session files under `~/.codex/statusbar/states.d/`; the menu bar app polls them and renders the spinner, label, and timer.
-
-The `SessionStart` hook launches the app. Codex has no `SessionEnd` event, so the app decides for itself when to leave: it **stays while a `codex` process is running** — a CLI session, `codex exec`, or the app-server that backs the desktop app and the VS Code extension — and **shows 空闲 when idle**. It quits a few seconds after Codex fully closes (no `codex` process and no recently-active session). So if you keep the Codex desktop app open, the indicator stays too (resting when idle); on a CLI-only machine it comes and goes with your `codex` sessions.
-
-The installer merges its hooks into `~/.codex/hooks.json` without touching your other hooks, and backs the file up first (`~/.codex/hooks.json.bak-statusbar`).
-
-## Uninstall
+**桌面端显示「运行中」，什么时候才会显示「用工具」？** 奶龙可以从本机 Codex 数据库识别运行和完成，具体的工具调用与等待授权由 hook 通知。若首次启动提示找不到 Node.js，可在能运行 `node` 的终端执行安装脚本，再完成上述信任步骤。
 
 ```bash
-node "/Applications/Codex Status Bar.app/Contents/Resources/uninstall.js"   # removes only our hooks
+node "$HOME/Applications/Codex Status Bar.app/Contents/Resources/install.js"
 ```
 
-Then drag the app to the Trash.
+## 多任务提醒怎么读
 
-## Build from source
+假设你在两个会话里分别修 API 和跑测试。API 先结束，菜单栏会短暂显示类似 **`api·a1b2c3 已完成 · 1 运行中`** 的提示，随后恢复显示仍在运行的任务。如果两个回合同时结束，奶龙会依次举手，每条提醒各响一次。
+
+- **找回任务**　「最近完成」按时间倒序列出最近 10 个完成回合，显示项目目录名、会话短号和完成时间。同一会话出现多次时，会用回合短号区分。点选带有效会话编号的记录，即可打开对应聊天。
+- **静音或隐藏计时**　在奶龙菜单里取消勾选「完成提示音」或「Show timer」。提示音默认使用 macOS 的 Glass，两个开关会分别记住。
+- **调整外观**　菜单里可以切换「奶龙」、Accent 和 System。开启 macOS「减弱动态效果」后，奶龙会显示静态表情。按住 ⌘ 拖动图标可以调整它在菜单栏里的位置。
+
+## 本地数据与隐私
+
+状态栏和 hook 在本机处理事件，不向外部服务器发送聊天记录、凭据或状态数据。
+
+| 数据来源 | 用途 |
+| --- | --- |
+| Codex hook | 从事件载荷中提取会话编号、回合编号、工作目录末级名称和工具名，在 `~/.codex/statusbar/` 下保存状态、计时和最近的完成事件。 |
+| `~/.codex/thread_history_1.sqlite` | 只读查询回合编号、顺序、状态与时间。查询不涉及聊天正文或工具输出。 |
+| `~/.codex/state_5.sqlite` | 按会话编号查询工作目录，取末级目录名作为已完成任务的项目名。 |
+
+点击完成记录时，应用通过本机的 `codex://threads/<会话编号>` 链接打开 Codex。启用 `CODEX_STATUSBAR_DEBUG=1` 会额外记录事件类型、工具名、权限模式和载荷字段名到本地 `hooks.log`。[安全说明](SECURITY.md)
+
+## 换图与开发
+
+五种状态的素材都在同一目录。想单独换掉举手动作，替换 `done.gif` 和对应的静态图 `done.png`，重新构建并安装即可。其余状态也按同样方式替换。[奶龙素材](assets/milk-dragon/)
+
+`./build.sh` 会构建适用于 Apple Silicon 和 Intel Mac 的应用；`./build.sh --dmg` 还会生成磁盘映像。Swift 状态逻辑、完成提醒队列和 Node.js hook 的测试命令见 CI 配置。[测试命令](.github/workflows/ci.yml) · [贡献指南](CONTRIBUTING.md)
+
+## 卸载
+
+先运行应用内置的卸载脚本，退出状态栏并移除本项目注册的 hook，再将应用拖到废纸篓。
 
 ```bash
-./build.sh            # builds build/Codex Status Bar.app
-./build.sh --dmg      # also produces build/CodexStatusBar.dmg
+node "$HOME/Applications/Codex Status Bar.app/Contents/Resources/uninstall.js"
 ```
 
-Requires the Xcode Command Line Tools (`xcode-select --install`).
+如需清理本项目留下的状态脚本和记录，可在确认目录内容后删除 `~/.codex/statusbar/`。
 
-## Development
+## 致谢与许可
 
-Run the tests:
-
-```bash
-node --test Tests/install.test.mjs
-node --test Tests/update.test.mjs
-swiftc Tests/logic_tests.swift Sources/SessionState.swift -o /tmp/csbt && /tmp/csbt
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the build, formatting, and PR workflow.
-
-## Not affiliated
-
-This is an unofficial, open-source project. **It is not affiliated with, endorsed by, or sponsored by OpenAI.** The name "Codex" is used only to describe interoperability with the Codex CLI.
-
-## Credits
-
-Based on the MIT-licensed [Claude Status Bar](https://github.com/m1ckc3s/claude-status-bar) by Mick Cesanek — a menu bar status indicator for Claude Code (see [NOTICE](NOTICE)). Codex Status Bar adapts its build script, hook scripts, and menu bar app for the Codex CLI's hook system, with an original visual identity.
-
-## License
-
-[MIT](LICENSE)
+奶龙版基于 KiwiGaze 的 Codex Status Bar，上游沿用了 Mick Cesanek 的 Claude Status Bar 菜单栏与 hook 实现。这是社区维护的 Codex 配套工具，项目代码采用 MIT 许可证。[Codex Status Bar](https://github.com/KiwiGaze/codex-status-bar) · [Claude Status Bar](https://github.com/m1ckc3s/claude-status-bar) · [NOTICE](NOTICE) · [LICENSE](LICENSE)
