@@ -48,6 +48,7 @@ cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 mascot_resources="$APP/Contents/Resources/milk-dragon"
 mkdir -p "$mascot_resources"
 for state in idle thinking tool permission done; do
+  cp "assets/milk-dragon/$state.gif" "$mascot_resources/$state.gif"
   sips -Z 72 "assets/milk-dragon/$state.png" --out "$mascot_resources/$state.png" >/dev/null
 done
 cp NOTICE LICENSE "$APP/Contents/Resources/"

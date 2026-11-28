@@ -1,6 +1,6 @@
 # Codex Status Bar
 
-本地构建默认用奶龙的五张表情图显示空闲、思考、执行工具、等待授权和完成。点击菜单栏图标可以在「奶龙」、Accent 和 System 之间切换。替换 `assets/milk-dragon/` 中对应状态的同名 PNG 并重新构建即可换图。下方截图展示上游的经典图标。
+本地构建默认用奶龙的五个循环 GIF显示空闲、思考、执行工具、等待授权和完成。点击菜单栏图标可以在「奶龙」、Accent 和 System 之间切换。开启 macOS「减弱动态效果」时显示静态图片。替换 `assets/milk-dragon/` 中对应状态的 GIF 和备用 PNG 并重新构建即可换图。下方截图展示上游的经典图标。
 
 A tiny macOS menu bar app that shows the **Codex CLI's live status**: an animated spinner while it is thinking or running a tool, an amber dot when it is awaiting your approval, and the elapsed time of the current turn. It sits next to your battery and clock and stays out of the way — no window, no dock icon, no usage dashboards.
 

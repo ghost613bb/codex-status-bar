@@ -36,6 +36,18 @@ final class StatusController: NSObject, NSMenuDelegate {
         }
         return images
     }()
+    let mascotAnimations: [IconState: [MascotFrame]] = {
+        var animations: [IconState: [MascotFrame]] = [:]
+        let height = min(28, NSStatusBar.system.thickness - 1)
+        for state in IconState.allCases {
+            if let url = Bundle.main.url(forResource: state.rawValue, withExtension: "gif", subdirectory: "milk-dragon") {
+                animations[state] = loadMascotFrames(from: url, height: height)
+            }
+        }
+        return animations
+    }()
+    var playingMascotState: IconState?
+    var mascotTimer: Timer?
     var showsMascot = true
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let statesDir = (NSHomeDirectory() as NSString).appendingPathComponent(".codex/statusbar/states.d")
@@ -567,6 +579,39 @@ final class StatusController: NSObject, NSMenuDelegate {
         activePausedTotal = pausedTotal
         activePauseStart = pauseStart
 
+        let shouldAnimateMascot = showsMascot && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if shouldAnimateMascot, let frames = mascotAnimations[state], !frames.isEmpty {
+            animTimer?.invalidate()
+            animTimer = nil
+            // 状态轮询也会触发 render，只在切换状态时从首帧播放。
+            if playingMascotState != state {
+                mascotTimer?.invalidate()
+                playingMascotState = state
+                playMascotFrame(frames, index: 0)
+            }
+        } else {
+            mascotTimer?.invalidate()
+            mascotTimer = nil
+            playingMascotState = nil
+            renderStaticOrClassicIcon(state: state, color: color, button: button)
+        }
+        applyTitle()
+        button.setAccessibilityLabel("Codex status: \(label.isEmpty ? "idle" : label)")
+    }
+
+    // 单次计时器按当前帧的时长推进；空闲眨眼时可以长时间停在睁眼帧。
+    func playMascotFrame(_ frames: [MascotFrame], index: Int) {
+        let frame = frames[index]
+        statusItem.button?.image = frame.image
+        guard frames.count > 1 else { return }
+        let timer = Timer(timeInterval: frame.duration, repeats: false) { [weak self] _ in
+            self?.playMascotFrame(frames, index: (index + 1) % frames.count)
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        mascotTimer = timer
+    }
+
+    func renderStaticOrClassicIcon(state: IconState, color: NSColor?, button: NSStatusBarButton) {
         if showsMascot, let image = mascotImages[state] {
             animTimer?.invalidate()
             animTimer = nil
@@ -589,8 +634,6 @@ final class StatusController: NSObject, NSMenuDelegate {
                 button.image = restingIcon(color: color)
             }
         }
-        applyTitle()
-        button.setAccessibilityLabel("Codex status: \(label.isEmpty ? "idle" : label)")
     }
 
     // Reproduce the thinking animation: step through the frame masks.
