@@ -251,3 +251,16 @@ test("status directories, state files, session files, and debug logs are private
   assert.equal(fs.statSync(sessionFile).mode & 0o777, 0o600);
   assert.equal(fs.statSync(hooksLog).mode & 0o777, 0o600);
 });
+
+test("a new prompt keeps prior Stop events and a retried Stop appears once", () => {
+  using h = withTempHome();
+  for (const [event, turnId] of [["stop", "one"], ["stop", "one"], ["stop", "two"], ["prompt", "three"]]) {
+    const result = runHook(h.home, event, { session_id: "session", turn_id: turnId, cwd: "/work/sample" });
+    assert.equal(result.status, 0);
+  }
+  const state = readState(h.home, "session");
+  assert.equal(state.state, "thinking");
+  assert.equal(state.turnId, "three");
+  assert.deepEqual(state.recentStops.map((stop) => stop.turnId), ["one", "two"]);
+  assert.equal(state.recentStops[0].project, "sample");
+});

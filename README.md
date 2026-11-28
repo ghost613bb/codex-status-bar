@@ -2,6 +2,8 @@
 
 本地构建默认用奶龙的五个循环 GIF显示空闲、思考、执行工具、等待授权和完成。点击菜单栏图标可以在「奶龙」、Accent 和 System 之间切换。开启 macOS「减弱动态效果」时显示静态图片。替换 `assets/milk-dragon/` 中对应状态的 GIF 和备用 PNG 并重新构建即可换图。下方截图展示上游的经典图标。
 
+每个任务完成后，奶龙举手四秒，显示会话短号及仍在运行的会话数。每条提醒开始时播放一声 macOS 的 Glass 提示音；点击奶龙可在菜单里开关「完成提示音」。同时完成的任务依次提醒。点击奶龙，在「最近完成」查看最近十个回合的项目、会话短号和完成时间。
+
 A tiny macOS menu bar app that shows the **Codex CLI's live status**: an animated spinner while it is thinking or running a tool, an amber dot when it is awaiting your approval, and the elapsed time of the current turn. It sits next to your battery and clock and stays out of the way — no window, no dock icon, no usage dashboards.
 
 > Built so you can tab away during a long "thinking" stretch and still see, at a glance, whether Codex is working, waiting on you, or done.
@@ -78,10 +80,10 @@ The repository ships a Codex plugin manifest under `.codex-plugin/`. Install it 
 
 The hook scripts run locally and make **no network requests**. On each Codex event they read
 `session_id`, the current working directory (only its basename, shown as the project name),
-and `tool_name`, and they write status files under `~/.codex/statusbar/`
+`turn_id` (when available), and `tool_name`, and they write status files under `~/.codex/statusbar/`
 (`states.d/`, `sessions.d/`). Setting `CODEX_STATUSBAR_DEBUG=1` additionally appends tool
 names and payload keys to `~/.codex/statusbar/hooks.log`. The app itself also appends turn-timeout
-records to `~/.codex/statusbar/app.log`. For desktop status the app opens the local `thread_history_1.sqlite` read-only and queries only turn IDs, ordering, status, and timestamps. Nothing leaves your machine.
+records to `~/.codex/statusbar/app.log`. For desktop status the app opens the local `thread_history_1.sqlite` read-only and queries only turn IDs, ordering, status, and timestamps. To label finished tasks, it also reads the working directory for those sessions from the local `state_5.sqlite` and displays only the directory basename. Nothing leaves your machine.
 
 To remove everything: run the uninstaller (below) and delete `~/.codex/statusbar/`.
 

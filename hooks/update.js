@@ -123,9 +123,18 @@ process.stdin.on("end", () => {
     ownerKind = owner.kind;
   }
 
+  // 保留最近的 Stop，以便下一轮 prompt 很快到达时，状态栏仍能取到完成事件。
+  const recentStops = Array.isArray(prev.recentStops) ? prev.recentStops.slice(-10) : [];
+  const turnId = p.turn_id || (event === "prompt" ? "" : prev.turnId) || "";
+  if (event === "stop") {
+    const isDuplicate = turnId && recentStops.some((stop) => stop.turnId === turnId);
+    if (!isDuplicate) {
+      recentStops.push({ turnId, ts, project });
+    }
+  }
   const out = {
     state, label, tool: p.tool_name || "", project,
-    sessionId: p.session_id || "",
+    sessionId: p.session_id || "", turnId, recentStops: recentStops.slice(-10),
     startedAt, pausedTotal, pauseStart, ts, ownerPid, ownerKind,
   };
   try {

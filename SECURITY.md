@@ -11,7 +11,7 @@ issue for security problems.
 Codex Status Bar installs Codex hooks that run small Node scripts on Codex lifecycle events.
 Those scripts:
 
-- Read `session_id`, `cwd` (basename only), and `tool_name` from the hook payload.
+- Read `session_id`, `cwd` (basename only), `turn_id` (when available), and `tool_name` from the hook payload.
 - Write status files under `~/.codex/statusbar/` only. They make no network requests.
 - Shell out only to fixed, shell-free commands (run via `execFile`/`spawn`, not a shell): `ps`,
   `pgrep`, `pkill`, and `open`; `node` is resolved from PATH in the plugin manifest and pinned to
@@ -24,7 +24,7 @@ The menu bar app itself:
 - Calls `/usr/bin/pgrep` to detect running `codex` processes, and `/usr/bin/osascript` only when
   you pick "Open Codex" and the Codex app is not found (to open `codex` in Terminal).
 
-Codex reviews command hooks before running them, so tool and permission details require hook approval. The desktop fallback queries only turn status metadata from the local `thread_history_1.sqlite` in read-only mode.
+Codex reviews command hooks before running them, so tool and permission details require hook approval. The desktop fallback queries only turn status metadata from the local `thread_history_1.sqlite` in read-only mode. The menu also looks up the working directory in local `state_5.sqlite` to label finished tasks with the project directory name.
 
 ## Supported versions
 

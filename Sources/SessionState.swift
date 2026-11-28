@@ -14,6 +14,7 @@ struct SessionState {
     var pausedTotal: TimeInterval // seconds already spent awaiting permission this turn
     var pauseStart: TimeInterval  // unix seconds the current pause began; 0 = not paused
     var ts: TimeInterval          // unix seconds the writer last touched this file
+    var turnID = ""
     var ownerPid: Int = 0
     var ownerKind: String = "unknown"
 
@@ -36,6 +37,7 @@ extension SessionState {
         self.pausedTotal = (json["pausedTotal"] as? NSNumber)?.doubleValue ?? 0
         self.pauseStart = (json["pauseStart"] as? NSNumber)?.doubleValue ?? 0
         self.ts = (json["ts"] as? NSNumber)?.doubleValue ?? 0
+        self.turnID = json["turnId"] as? String ?? ""
         self.ownerPid = (json["ownerPid"] as? NSNumber)?.intValue ?? 0
         self.ownerKind = (json["ownerKind"] as? String) ?? "unknown"
     }

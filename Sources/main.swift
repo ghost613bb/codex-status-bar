@@ -57,7 +57,8 @@ final class StatusController: NSObject, NSMenuDelegate {
     var sessions: [String: (state: SessionState, mtime: Date)] = [:]
     var pinnedSession: String?
     var pinnedDiedAt: Date?   // when the pinned session went stale; grey it for 5s before dropping
-    var doneShownAt: [String: Date] = [:]   // per-session "Done" dismiss clocks
+    lazy var completions = CompletionInbox(launchedAt: launchedAt.timeIntervalSince1970)
+    var lastDesktopRead: TimeInterval?
     var timeoutLogged: Set<String> = []    // sessionIds already logged as timed out (dedupe per stuck episode)
 
     var desktopTurns: [DesktopTurn]?
@@ -89,6 +90,8 @@ final class StatusController: NSObject, NSMenuDelegate {
     let frames: [NSImage] = StatusController.loadFrames() // prompt morph masks
     let spriteFPS: Double = 9 // tune: frames per loop -> ~0.9s/cycle
 
+    var isCompletionSoundEnabled = true
+    lazy var completionSound = NSSound(named: NSSound.Name("Glass"))
     var showTimer = true
     var iconSystem = false // false = brand accent; true = adaptive black/white (template image)
     var iconColor: NSColor? { iconSystem ? nil : brand } // nil => render as an adaptive template
@@ -98,6 +101,7 @@ final class StatusController: NSObject, NSMenuDelegate {
     override init() {
         super.init()
         let d = UserDefaults.standard
+        isCompletionSoundEnabled = d.object(forKey: "completionSoundEnabled") as? Bool ?? true
         showsMascot = d.object(forKey: "showsMascot") as? Bool ?? true
         if d.object(forKey: "showTimer") != nil { showTimer = d.bool(forKey: "showTimer") }
         if d.object(forKey: "iconSystem") != nil { iconSystem = d.bool(forKey: "iconSystem") }
@@ -176,6 +180,21 @@ final class StatusController: NSObject, NSMenuDelegate {
         menu.addItem(openItem)
 
         appendSessionsMenu(into: menu)
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "最近完成", action: nil, keyEquivalent: "")
+        if completions.recent.isEmpty {
+            menu.addItem(withTitle: "暂无完成记录", action: nil, keyEquivalent: "")
+        }
+        for task in completions.recent {
+            let time = Date(timeIntervalSince1970: task.completedAt)
+            let stamp = DateFormatter.localizedString(from: time, dateStyle: .short, timeStyle: .medium)
+            var title = "\(task.displayName)　\(stamp)"
+            // 同一会话短时间内完成多轮时，用回合编号区分菜单条目。
+            if !task.turnID.isEmpty && completions.recent.filter({ $0.sessionID == task.sessionID }).count > 1 {
+                title += "　#\(task.turnID.suffix(4))"
+            }
+            menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+        }
 
         menu.addItem(.separator())
 
@@ -183,6 +202,11 @@ final class StatusController: NSObject, NSMenuDelegate {
         timerItem.target = self
         timerItem.state = showTimer ? .on : .off
         menu.addItem(timerItem)
+
+        let soundItem = NSMenuItem(title: "完成提示音", action: #selector(toggleCompletionSound), keyEquivalent: "")
+        soundItem.target = self
+        soundItem.state = isCompletionSoundEnabled ? .on : .off
+        menu.addItem(soundItem)
 
         menu.addItem(.separator())
         let mascotItem = NSMenuItem(title: "奶龙", action: #selector(chooseMascot), keyEquivalent: "")
@@ -206,7 +230,7 @@ final class StatusController: NSObject, NSMenuDelegate {
     func appendSessionsMenu(into menu: NSMenu) {
         let now = Date().timeIntervalSince1970
         let all = sessions.map { $0.value.state }
-        let live = all.filter { displayEligible($0, now: now) }
+        let live = all.filter { $0.state != "done" && displayEligible($0, now: now) }
         let ordered = menuOrder(pinned: pinnedSession, sessions: live, now: now, limit: 5)
 
         // Track pinned death so the pinned item can be greyed for 5s before dropping.
@@ -288,6 +312,19 @@ final class StatusController: NSObject, NSMenuDelegate {
         try? task.run()
     }
 
+    @objc func toggleCompletionSound() {
+        isCompletionSoundEnabled.toggle()
+        UserDefaults.standard.set(isCompletionSoundEnabled, forKey: "completionSoundEnabled")
+    }
+
+    // 只在新提醒出队时播放一次，避免状态轮询重复发声。
+    func playCompletionSound() {
+        guard isCompletionSoundEnabled else { return }
+        if completionSound?.play() != true {
+            NSSound.beep()
+        }
+    }
+
     @objc func toggleTimer() {
         showTimer.toggle()
         UserDefaults.standard.set(showTimer, forKey: "showTimer")
@@ -325,10 +362,21 @@ final class StatusController: NSObject, NSMenuDelegate {
         isReadingTurns = true
         nextTurnRead = now.addingTimeInterval(1.5)
         let path = (NSHomeDirectory() as NSString).appendingPathComponent(".codex/thread_history_1.sqlite")
+        let includeHistory = lastDesktopRead == nil
+        // 重叠读取以接住稍晚落盘的结束事件。数据库暂时繁忙时保留上次成功时间。
+        let since = (lastDesktopRead ?? launchedAt.timeIntervalSince1970) - 60
         DispatchQueue.global(qos: .utility).async {
-            let turns = DesktopTurn.recent(at: path, now: now.timeIntervalSince1970)
+            let turns = DesktopTurn.recent(at: path, now: now.timeIntervalSince1970, completedSince: since, includeHistory: includeHistory)
             DispatchQueue.main.async {
                 self.desktopTurns = turns
+                if let turns = turns {
+                    self.lastDesktopRead = now.timeIntervalSince1970
+                    let finished = turns.compactMap { turn -> FinishedTurn? in
+                        guard let end = turn.completedAt else { return nil }
+                        return FinishedTurn(sessionID: turn.sessionID, turnID: turn.turnID, completedAt: end, project: turn.project)
+                    }
+                    self.completions.record(finished)
+                }
                 self.isReadingTurns = false
                 self.evaluate()
             }
@@ -360,20 +408,19 @@ final class StatusController: NSObject, NSMenuDelegate {
                 // Populate seenIds for EVERY file present on disk — including those we
                 // short-circuit below. If we only inserted after the mtime check, a stuck
                 // session (frozen mtime → `continue`) would never enter seenIds, and the
-                // doneShownAt/timeoutLogged pruning loops would wipe its entry every tick
-                // (re-opening the Done flicker and re-logging every 0.4s).
+                // timeoutLogged pruning loops would wipe its entry every tick
+                // (re-logging every 0.4s).
                 if let prev = sessions[name] { seenIds.insert(prev.state.sessionId) }
                 if let prev = sessions[name], prev.mtime == m { continue }
                 guard let data = fm.contents(atPath: p),
                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let st = SessionState(json: obj) else { continue }
+                recordHookCompletions(st, json: obj)
                 sessions[name] = (st, m)
                 seenIds.insert(st.sessionId)
             }
         }
         for k in sessions.keys where !seen.contains(k) { sessions.removeValue(forKey: k) }
-        // Prune per-session done timers by RAW sessionId (the key space doneShownAt uses).
-        for k in doneShownAt.keys where !seenIds.contains(k) { doneShownAt.removeValue(forKey: k) }
         for k in timeoutLogged where !seenIds.contains(k) { timeoutLogged.remove(k) }
 
         // Timeout sweep — runs EVERY tick over the in-memory cache, NOT gated by mtime.
@@ -399,9 +446,25 @@ final class StatusController: NSObject, NSMenuDelegate {
             if let data = fm.contents(atPath: legacyStatePath),
                let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let st = SessionState(json: obj) {
+                recordHookCompletions(st, json: obj)
                 sessions["__legacy__"] = (st, m)
             }
         }
+    }
+
+    // 兼容只写最终状态的旧 hook，新 hook 还能恢复两次轮询之间结束的回合。
+    func recordHookCompletions(_ state: SessionState, json: [String: Any]) {
+        var events: [FinishedTurn] = []
+        for stop in json["recentStops"] as? [[String: Any]] ?? [] {
+            if let ts = stop["ts"] as? Double {
+                events.append(FinishedTurn(sessionID: state.sessionId, turnID: stop["turnId"] as? String ?? "",
+                                           completedAt: ts, project: stop["project"] as? String ?? state.project))
+            }
+        }
+        if events.isEmpty && state.state == "done" {
+            events.append(FinishedTurn(sessionID: state.sessionId, turnID: state.turnID, completedAt: state.ts, project: state.project))
+        }
+        completions.record(events)
     }
 
     func displayEligible(_ st: SessionState, now: TimeInterval) -> Bool {
@@ -418,13 +481,24 @@ final class StatusController: NSObject, NSMenuDelegate {
     func evaluate() {
         let now = Date().timeIntervalSince1970
         let all = sessions.map { $0.value.state }.filter { displayEligible($0, now: now) }
-        let doneTimes = doneShownAt.mapValues { $0.timeIntervalSince1970 }
-        let running = desktopTurns?.filter { $0.completedAt == nil } ?? []
+        let running = desktopTurns?.filter { turn in
+            turn.completedAt == nil && !completions.hasFinished(session: turn.sessionID, turn: turn.turnID, since: turn.startedAt)
+        } ?? []
         let currentHooks = all.filter { hook in
+            if hook.state == "done" { return false }
+            if completions.hasFinished(session: hook.sessionId, turn: hook.turnID, since: hook.ts) { return false }
             guard let turn = running.first(where: { $0.sessionID == hook.sessionId }) else { return true }
-            return hook.ts >= turn.startedAt && hook.state != "done" && hook.state != "idle"
+            return hook.ts >= turn.startedAt && hook.state != "idle"
         }
-        let selectedHook = selectDisplay(pinned: pinnedSession, sessions: currentHooks, now: now, doneShownAt: doneTimes)
+        let activeHooks = currentHooks.filter { ["thinking", "tool", "permission"].contains($0.state) }
+        if let finished = completions.notice(at: now, onStart: playCompletionSound) {
+            let activeIDs = Set(running.map(\.sessionID)).union(activeHooks.map(\.sessionId))
+            let remaining = activeIDs.isEmpty ? "" : " · \(activeIDs.count) 运行中"
+            render(label: "\(finished.alertName) 已完成\(remaining)", color: .systemGreen, state: .done, startedAt: 0)
+            statusItem.button?.toolTip = "\(finished.displayName) 已完成\(remaining)"
+            return
+        }
+        let selectedHook = selectDisplay(pinned: pinnedSession, sessions: currentHooks, now: now)
         if let pinned = pinnedSession {
             if let hook = selectedHook, hook.sessionId == pinned {
                 renderHook(hook, now: now)
@@ -435,25 +509,16 @@ final class StatusController: NSObject, NSMenuDelegate {
                 return
             }
         }
-        // 运行中的任务优先于其他会话的完成提示，hook 可以提供更细的状态。
-        let activeHook = currentHooks.filter { ["thinking", "tool", "permission"].contains($0.state) }
-            .max { $0.ts < $1.ts }
+        // 完成提示播完后恢复运行状态，优先采用 hook 的细分状态。
+        let activeHook = activeHooks.max { $0.ts < $1.ts }
         if let turn = running.first, turn.startedAt > (activeHook?.ts ?? 0) {
             render(label: "运行中", color: iconColor, state: .thinking, startedAt: turn.startedAt)
             return
         }
         guard let chosen = activeHook ?? selectedHook else {
-            let hasJustFinished = desktopTurns?.contains { turn in
-                guard let completed = turn.completedAt else { return false }
-                return now - completed <= SessionState.doneVisibleFor
-            } ?? false
-            if hasJustFinished {
-                render(label: "已完成", color: iconColor, state: .done, startedAt: 0)
-            } else {
-                let hasEndSignal = sessions.values.contains { $0.state.state == "done" || $0.state.state == "idle" }
-                let status = desktopTurns == nil && !hasEndSignal ? "待同步" : "空闲"
-                render(label: status, color: iconColor, state: .idle, startedAt: 0)
-            }
+            let hasEndSignal = sessions.values.contains { $0.state.state == "done" || $0.state.state == "idle" }
+            let status = desktopTurns == nil && !hasEndSignal ? "待同步" : "空闲"
+            render(label: status, color: iconColor, state: .idle, startedAt: 0)
             return
         }
         renderHook(chosen, now: now)
@@ -479,30 +544,10 @@ final class StatusController: NSObject, NSMenuDelegate {
             render(label: "待授权", color: amber, state: .permission,
                    startedAt: chosen.startedAt, pausedTotal: chosen.pausedTotal,
                    pauseStart: chosen.pauseStart)
-        case .done:
-            renderDone(chosen: chosen, now: now)
-        case .idle:
+        case .done, .idle:
             render(label: "空闲", color: iconColor, state: .idle, startedAt: 0,
                    pausedTotal: 0, pauseStart: 0)
         }
-    }
-
-    // Show a brief "Done" confirmation for 2s after a session's Stop event, so users
-    // can distinguish "just finished" from "idle". Falls back to the resting mark after.
-    // The doneShownAt entry is a permanent "already shown" sentinel (NOT cleared after
-    // 2s) — clearing it would re-trigger firstShow on the next tick while the state
-    // file still says "done", causing the green checkmark to flicker forever.
-    // loadSessions prunes the entry when the session file disappears.
-    func renderDone(chosen: SessionState, now: TimeInterval) {
-        let shownAt = doneShownAt[chosen.sessionId]?.timeIntervalSince1970 ?? chosen.ts
-        doneShownAt[chosen.sessionId] = Date(timeIntervalSince1970: shownAt)
-        if now - shownAt > SessionState.doneVisibleFor {
-            render(label: "空闲", color: iconColor, state: .idle,
-                   startedAt: 0, pausedTotal: 0, pauseStart: 0)
-            return
-        }
-        render(label: "已完成", color: NSColor(srgbRed: 0.30, green: 0.78, blue: 0.40, alpha: 1),
-               state: .done, startedAt: 0, pausedTotal: 0, pauseStart: 0)
     }
 
     func appendTimeoutLog(chosen: SessionState, age: TimeInterval) {
@@ -572,6 +617,7 @@ final class StatusController: NSObject, NSMenuDelegate {
     func render(label: String, color: NSColor?, state: IconState, startedAt: TimeInterval,
                 pausedTotal: TimeInterval = 0, pauseStart: TimeInterval = 0) {
         guard let button = statusItem.button else { return }
+        button.toolTip = nil
         button.contentTintColor = nil // we paint the icon color ourselves; template-tint is unreliable
         activeBase = label
         activeColor = color
