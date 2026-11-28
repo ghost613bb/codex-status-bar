@@ -25,7 +25,7 @@ eq(elapsedSeconds(now: now, startedAt: now + 50, pausedTotal: 0, pauseStart: 0),
 
 // ---- display eligibility: global owners cannot keep old active sessions visible ----
 func owned(_ state: String, _ pid: Int, _ ownerKind: String, _ age: TimeInterval = 0) -> SessionState {
-    SessionState(state: state, label: "", tool: "", project: "", sessionId: "o", transcript: "", startedAt: 1, pausedTotal: 0, pauseStart: 0, ts: now - age, ownerPid: pid, ownerKind: ownerKind)
+    SessionState(state: state, label: "", tool: "", project: "", sessionId: "o", startedAt: 1, pausedTotal: 0, pauseStart: 0, ts: now - age, ownerPid: pid, ownerKind: ownerKind)
 }
 
 check(owned("thinking", 4242, "session").endedByOwnerExit(ownerAlive: false), "thinking + dead session owner -> ended")
@@ -58,12 +58,12 @@ if let parsedDefaultOwner = SessionState(json: ["state": "thinking"]) {
 }
 
 // ---- selectDisplay: pinned wins if alive, else most recent alive, else nil ----
-let sA = SessionState(state: "thinking", label: "A", tool: "", project: "A", sessionId: "a", transcript: "", startedAt: 1, pausedTotal: 0, pauseStart: 0, ts: now - 5)
-let sB = SessionState(state: "tool", label: "B", tool: "Bash", project: "B", sessionId: "b", transcript: "", startedAt: 1, pausedTotal: 0, pauseStart: 0, ts: now - 1)
-let sC = SessionState(state: "idle", label: "", tool: "", project: "C", sessionId: "c", transcript: "", startedAt: 0, pausedTotal: 0, pauseStart: 0, ts: now - 1000) // stale
-let doneRecent = SessionState(state: "done", label: "Done", tool: "", project: "D", sessionId: "done-recent", transcript: "", startedAt: 0, pausedTotal: 0, pauseStart: 0, ts: now - 1)
-let doneExpired = SessionState(state: "done", label: "Done", tool: "", project: "D", sessionId: "done-expired", transcript: "", startedAt: 0, pausedTotal: 0, pauseStart: 0, ts: now - 1)
-let doneStaleNoSentinel = SessionState(state: "done", label: "Done", tool: "", project: "D", sessionId: "done-stale", transcript: "", startedAt: 0, pausedTotal: 0, pauseStart: 0, ts: now - 3)
+let sA = SessionState(state: "thinking", label: "A", tool: "", project: "A", sessionId: "a", startedAt: 1, pausedTotal: 0, pauseStart: 0, ts: now - 5)
+let sB = SessionState(state: "tool", label: "B", tool: "Bash", project: "B", sessionId: "b", startedAt: 1, pausedTotal: 0, pauseStart: 0, ts: now - 1)
+let sC = SessionState(state: "idle", label: "", tool: "", project: "C", sessionId: "c", startedAt: 0, pausedTotal: 0, pauseStart: 0, ts: now - 1000) // stale
+let doneRecent = SessionState(state: "done", label: "Done", tool: "", project: "D", sessionId: "done-recent", startedAt: 0, pausedTotal: 0, pauseStart: 0, ts: now - 1)
+let doneExpired = SessionState(state: "done", label: "Done", tool: "", project: "D", sessionId: "done-expired", startedAt: 0, pausedTotal: 0, pauseStart: 0, ts: now - 1)
+let doneStaleNoSentinel = SessionState(state: "done", label: "Done", tool: "", project: "D", sessionId: "done-stale", startedAt: 0, pausedTotal: 0, pauseStart: 0, ts: now - 3)
 
 eq(selectDisplay(pinned: nil, sessions: [sA, sB], now: now)?.sessionId, "b", "most recent wins when no pin")
 eq(selectDisplay(pinned: "a", sessions: [sA, sB], now: now)?.sessionId, "a", "pinned wins when alive")
@@ -118,7 +118,7 @@ eq(orderedNoPin.first?.sessionId, "b", "no pin: pure recency")
 // cap at 5: pinned counts toward 5
 var many: [SessionState] = []
 for i in 0..<7 {
-    many.append(SessionState(state: "thinking", label: "x", tool: "", project: "p\(i)", sessionId: "s\(i)", transcript: "", startedAt: 1, pausedTotal: 0, pauseStart: 0, ts: now - Double(i)))
+    many.append(SessionState(state: "thinking", label: "x", tool: "", project: "p\(i)", sessionId: "s\(i)", startedAt: 1, pausedTotal: 0, pauseStart: 0, ts: now - Double(i)))
 }
 let capped = menuOrder(pinned: "s3", sessions: many, now: now, limit: 5)
 eq(capped.count, 5, "capped at 5")

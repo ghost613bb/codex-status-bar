@@ -65,5 +65,5 @@ if (backedUp) console.log("Backup (first run only):", hooksPath + ".bak-statusba
 console.log("");
 console.log("IMPORTANT: Codex reviews command hooks before running them. Start Codex once");
 console.log("(`codex`) and APPROVE the Codex Status Bar hooks in the startup review — the");
-console.log("indicator stays idle until you do. After an app update that changes the hooks,");
+console.log("tool and permission details require approval. After an app update that changes the hooks,");
 console.log("approve again.");

@@ -37,9 +37,10 @@ function writeFakePs(home, output) {
 
 test("prompt writes per-session file with paused fields reset", () => {
   using h = withTempHome();
-  const r = runHook(h.home, "prompt", { session_id: "sess-a", cwd: "/proj/foo" });
+  const r = runHook(h.home, "prompt", { session_id: "sess-a", cwd: "/proj/foo", transcript_path: "/private/chat.jsonl" });
   assert.equal(r.status, 0);
   const s = readState(h.home, "sess-a");
+  assert.equal(Object.hasOwn(s, "transcript"), false);
   assert.equal(s.state, "thinking");
   assert.equal(s.label, "Thinking…");
   assert.equal(s.pausedTotal, 0);

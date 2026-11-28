@@ -4,6 +4,39 @@ import Cocoa
 // Codex "prompt" mark + short status label in the macOS menu bar. No window, no dock icon.
 
 final class StatusController: NSObject, NSMenuDelegate {
+    enum IconState: String, CaseIterable {
+        case idle, thinking, tool, permission, done
+    }
+
+    // 每种表情只从应用资源加载一次，状态轮询时直接复用。
+    let mascotImages: [IconState: NSImage] = {
+        var images: [IconState: NSImage] = [:]
+        for state in IconState.allCases {
+            guard let url = Bundle.main.url(forResource: state.rawValue, withExtension: "png", subdirectory: "milk-dragon"),
+                  let data = try? Data(contentsOf: url),
+                  let bitmap = NSBitmapImageRep(data: data),
+                  let source = bitmap.cgImage else { continue }
+            // 去掉 PNG 周围的透明留白，让五种表情都能用足菜单栏高度。
+            var bounds = CGRect.null
+            for y in 0..<bitmap.pixelsHigh {
+                for x in 0..<bitmap.pixelsWide {
+                    if let alpha = bitmap.colorAt(x: x, y: y)?.alphaComponent, alpha > 0.05 {
+                        bounds = bounds.union(CGRect(x: x, y: y, width: 1, height: 1))
+                    }
+                }
+            }
+            guard !bounds.isNull else { continue }
+            let crop = bounds.insetBy(dx: -1, dy: -1)
+            guard let sprite = source.cropping(to: crop) else { continue }
+            let height = min(28, NSStatusBar.system.thickness - 1)
+            let width = height * CGFloat(sprite.width) / CGFloat(sprite.height)
+            let image = NSImage(cgImage: sprite, size: NSSize(width: width, height: height))
+            image.isTemplate = false
+            images[state] = image
+        }
+        return images
+    }()
+    var showsMascot = true
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let statesDir = (NSHomeDirectory() as NSString).appendingPathComponent(".codex/statusbar/states.d")
     let legacyStatePath = (NSHomeDirectory() as NSString).appendingPathComponent(".codex/statusbar/state.json")
@@ -14,6 +47,10 @@ final class StatusController: NSObject, NSMenuDelegate {
     var pinnedDiedAt: Date?   // when the pinned session went stale; grey it for 5s before dropping
     var doneShownAt: [String: Date] = [:]   // per-session "Done" dismiss clocks
     var timeoutLogged: Set<String> = []    // sessionIds already logged as timed out (dedupe per stuck episode)
+
+    var desktopTurns: [DesktopTurn]?
+    var isReadingTurns = false
+    var nextTurnRead = Date.distantPast
 
     var lastMTime: Date = .distantPast
     var pollTimer: Timer?
@@ -49,13 +86,14 @@ final class StatusController: NSObject, NSMenuDelegate {
     override init() {
         super.init()
         let d = UserDefaults.standard
+        showsMascot = d.object(forKey: "showsMascot") as? Bool ?? true
         if d.object(forKey: "showTimer") != nil { showTimer = d.bool(forKey: "showTimer") }
         if d.object(forKey: "iconSystem") != nil { iconSystem = d.bool(forKey: "iconSystem") }
         if let p = d.string(forKey: "pinnedSession"), !p.isEmpty { pinnedSession = p }
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
-        render(label: "", color: iconColor, animate: false, startedAt: 0)
+        render(label: "待同步", color: iconColor, state: .idle, startedAt: 0)
         let t = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
         pollTimer = t
@@ -135,11 +173,15 @@ final class StatusController: NSObject, NSMenuDelegate {
         menu.addItem(timerItem)
 
         menu.addItem(.separator())
+        let mascotItem = NSMenuItem(title: "奶龙", action: #selector(chooseMascot), keyEquivalent: "")
+        mascotItem.target = self
+        mascotItem.state = showsMascot ? .on : .off
+        menu.addItem(mascotItem)
         for (sys, name) in [(false, "Accent"), (true, "System")] {
             let it = NSMenuItem(title: name, action: #selector(chooseColor(_:)), keyEquivalent: "")
             it.target = self
             it.representedObject = sys
-            it.state = iconSystem == sys ? .on : .off
+            it.state = !showsMascot && iconSystem == sys ? .on : .off
             menu.addItem(it)
         }
 
@@ -240,8 +282,16 @@ final class StatusController: NSObject, NSMenuDelegate {
         applyTitle()
     }
 
+    @objc func chooseMascot() {
+        showsMascot = true
+        UserDefaults.standard.set(true, forKey: "showsMascot")
+        evaluate()
+    }
+
     @objc func chooseColor(_ sender: NSMenuItem) {
         guard let sys = sender.representedObject as? Bool else { return }
+        showsMascot = false
+        UserDefaults.standard.set(false, forKey: "showsMascot")
         iconSystem = sys
         UserDefaults.standard.set(iconSystem, forKey: "iconSystem")
         evaluate() // re-render the current state in the new color
@@ -252,7 +302,25 @@ final class StatusController: NSObject, NSMenuDelegate {
     func tick() {
         checkLifecycle()
         loadSessions()
+        refreshDesktopTurns()
         evaluate()
+    }
+
+    // 在后台读状态，数据库繁忙时菜单栏仍然可以响应。
+    func refreshDesktopTurns() {
+        let now = Date()
+        guard !isReadingTurns, now >= nextTurnRead else { return }
+        isReadingTurns = true
+        nextTurnRead = now.addingTimeInterval(1.5)
+        let path = (NSHomeDirectory() as NSString).appendingPathComponent(".codex/thread_history_1.sqlite")
+        DispatchQueue.global(qos: .utility).async {
+            let turns = DesktopTurn.recent(at: path, now: now.timeIntervalSince1970)
+            DispatchQueue.main.async {
+                self.desktopTurns = turns
+                self.isReadingTurns = false
+                self.evaluate()
+            }
+        }
     }
 
     // Reload any per-session state file whose mtime advanced. Also handles one-shot
@@ -339,11 +407,47 @@ final class StatusController: NSObject, NSMenuDelegate {
         let now = Date().timeIntervalSince1970
         let all = sessions.map { $0.value.state }.filter { displayEligible($0, now: now) }
         let doneTimes = doneShownAt.mapValues { $0.timeIntervalSince1970 }
-        guard let chosen = selectDisplay(pinned: pinnedSession, sessions: all, now: now, doneShownAt: doneTimes) else {
-            render(label: "", color: iconColor, animate: false, startedAt: 0,
-                   pausedTotal: 0, pauseStart: 0)
+        let running = desktopTurns?.filter { $0.completedAt == nil } ?? []
+        let currentHooks = all.filter { hook in
+            guard let turn = running.first(where: { $0.sessionID == hook.sessionId }) else { return true }
+            return hook.ts >= turn.startedAt && hook.state != "done" && hook.state != "idle"
+        }
+        let selectedHook = selectDisplay(pinned: pinnedSession, sessions: currentHooks, now: now, doneShownAt: doneTimes)
+        if let pinned = pinnedSession {
+            if let hook = selectedHook, hook.sessionId == pinned {
+                renderHook(hook, now: now)
+                return
+            }
+            if let turn = running.first(where: { $0.sessionID == pinned }) {
+                render(label: "运行中", color: iconColor, state: .thinking, startedAt: turn.startedAt)
+                return
+            }
+        }
+        // 运行中的任务优先于其他会话的完成提示，hook 可以提供更细的状态。
+        let activeHook = currentHooks.filter { ["thinking", "tool", "permission"].contains($0.state) }
+            .max { $0.ts < $1.ts }
+        if let turn = running.first, turn.startedAt > (activeHook?.ts ?? 0) {
+            render(label: "运行中", color: iconColor, state: .thinking, startedAt: turn.startedAt)
             return
         }
+        guard let chosen = activeHook ?? selectedHook else {
+            let hasJustFinished = desktopTurns?.contains { turn in
+                guard let completed = turn.completedAt else { return false }
+                return now - completed <= SessionState.doneVisibleFor
+            } ?? false
+            if hasJustFinished {
+                render(label: "已完成", color: iconColor, state: .done, startedAt: 0)
+            } else {
+                let hasEndSignal = sessions.values.contains { $0.state.state == "done" || $0.state.state == "idle" }
+                let status = desktopTurns == nil && !hasEndSignal ? "待同步" : "空闲"
+                render(label: status, color: iconColor, state: .idle, startedAt: 0)
+            }
+            return
+        }
+        renderHook(chosen, now: now)
+    }
+
+    func renderHook(_ chosen: SessionState, now: TimeInterval) {
         let label = chosen.label
         let state = chosen.state
 
@@ -351,21 +455,22 @@ final class StatusController: NSObject, NSMenuDelegate {
         // than staleAfter=900s, and stuck-turn logging fires in loadSessions. By the
         // time a session reaches evaluate, it is alive and recent.
 
-        switch state {
-        case "thinking", "tool":
-            let fallback = state == "thinking" ? "Thinking…" : "Working…"
-            render(label: label.isEmpty ? fallback : label, color: iconColor, animate: true,
+        let iconState = IconState(rawValue: state) ?? .idle
+        switch iconState {
+        case .thinking, .tool:
+            let fallback = state == "thinking" ? "思考中" : "用工具"
+            render(label: (showsMascot || label.isEmpty) ? fallback : label, color: iconColor, state: iconState,
                    startedAt: chosen.startedAt, pausedTotal: chosen.pausedTotal, pauseStart: chosen.pauseStart)
-        case "permission":
+        case .permission:
             // Timer stays visible but frozen at net time (spec §6.4). The amber dot
             // signals the pause; the clock just stops advancing until post fires.
-            render(label: "Awaiting permission", color: amber, animate: false,
+            render(label: "待授权", color: amber, state: .permission,
                    startedAt: chosen.startedAt, pausedTotal: chosen.pausedTotal,
-                   pauseStart: chosen.pauseStart, dot: true)
-        case "done":
+                   pauseStart: chosen.pauseStart)
+        case .done:
             renderDone(chosen: chosen, now: now)
-        default:
-            render(label: "", color: iconColor, animate: false, startedAt: 0,
+        case .idle:
+            render(label: "空闲", color: iconColor, state: .idle, startedAt: 0,
                    pausedTotal: 0, pauseStart: 0)
         }
     }
@@ -380,12 +485,12 @@ final class StatusController: NSObject, NSMenuDelegate {
         let shownAt = doneShownAt[chosen.sessionId]?.timeIntervalSince1970 ?? chosen.ts
         doneShownAt[chosen.sessionId] = Date(timeIntervalSince1970: shownAt)
         if now - shownAt > SessionState.doneVisibleFor {
-            render(label: "", color: iconColor, animate: false,
+            render(label: "空闲", color: iconColor, state: .idle,
                    startedAt: 0, pausedTotal: 0, pauseStart: 0)
             return
         }
-        render(label: "Done", color: NSColor(srgbRed: 0.30, green: 0.78, blue: 0.40, alpha: 1),
-               animate: false, startedAt: 0, pausedTotal: 0, pauseStart: 0, done: true)
+        render(label: "已完成", color: NSColor(srgbRed: 0.30, green: 0.78, blue: 0.40, alpha: 1),
+               state: .done, startedAt: 0, pausedTotal: 0, pauseStart: 0)
     }
 
     func appendTimeoutLog(chosen: SessionState, age: TimeInterval) {
@@ -452,8 +557,8 @@ final class StatusController: NSObject, NSMenuDelegate {
 
     // MARK: render
 
-    func render(label: String, color: NSColor?, animate: Bool, startedAt: TimeInterval,
-                pausedTotal: TimeInterval = 0, pauseStart: TimeInterval = 0, dot: Bool = false, done: Bool = false) {
+    func render(label: String, color: NSColor?, state: IconState, startedAt: TimeInterval,
+                pausedTotal: TimeInterval = 0, pauseStart: TimeInterval = 0) {
         guard let button = statusItem.button else { return }
         button.contentTintColor = nil // we paint the icon color ourselves; template-tint is unreliable
         activeBase = label
@@ -462,8 +567,13 @@ final class StatusController: NSObject, NSMenuDelegate {
         activePausedTotal = pausedTotal
         activePauseStart = pauseStart
 
-        if animate {
+        if showsMascot, let image = mascotImages[state] {
+            animTimer?.invalidate()
+            animTimer = nil
+            button.image = image
+        } else if state == .thinking || state == .tool {
             if animTimer == nil {
+                button.image = iconImage(color: color, frame: frameIdx)
                 let t = Timer(timeInterval: 1.0 / fps, repeats: true) { [weak self] _ in self?.animStep() }
                 RunLoop.main.add(t, forMode: .common)
                 animTimer = t
@@ -471,12 +581,15 @@ final class StatusController: NSObject, NSMenuDelegate {
         } else {
             animTimer?.invalidate(); animTimer = nil
             frameIdx = 0
-            if done { button.image = checkIcon(color: color) }
-            else if dot { button.image = dotIcon(color: color) }
-            else { button.image = restingIcon(color: color) }
+            if state == .done {
+                button.image = checkIcon(color: color)
+            } else if state == .permission {
+                button.image = dotIcon(color: color)
+            } else {
+                button.image = restingIcon(color: color)
+            }
         }
         applyTitle()
-        if button.image == nil { button.image = done ? checkIcon(color: color) : (dot ? dotIcon(color: color) : restingIcon(color: color)) }
         button.setAccessibilityLabel("Codex status: \(label.isEmpty ? "idle" : label)")
     }
 

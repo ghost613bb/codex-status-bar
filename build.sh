@@ -44,6 +44,12 @@ PLIST
 mkdir -p "$APP/Contents/Resources"
 cp hooks/update.js hooks/lifecycle.js hooks/install.js hooks/uninstall.js hooks/fs-utils.js "$APP/Contents/Resources/"
 cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# 菜单栏按系统高度显示，打包缩小的副本以减少解码开销。
+mascot_resources="$APP/Contents/Resources/milk-dragon"
+mkdir -p "$mascot_resources"
+for state in idle thinking tool permission done; do
+  sips -Z 72 "assets/milk-dragon/$state.png" --out "$mascot_resources/$state.png" >/dev/null
+done
 cp NOTICE LICENSE "$APP/Contents/Resources/"
 
 # --- Signing / notarization ---

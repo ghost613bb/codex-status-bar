@@ -10,7 +10,6 @@ struct SessionState {
     var tool: String
     var project: String
     var sessionId: String
-    var transcript: String
     var startedAt: TimeInterval   // unix seconds the current turn began; 0 = no clock
     var pausedTotal: TimeInterval // seconds already spent awaiting permission this turn
     var pauseStart: TimeInterval  // unix seconds the current pause began; 0 = not paused
@@ -33,7 +32,6 @@ extension SessionState {
         self.tool = (json["tool"] as? String) ?? ""
         self.project = (json["project"] as? String) ?? ""
         self.sessionId = (json["sessionId"] as? String) ?? ""
-        self.transcript = (json["transcript"] as? String) ?? ""
         self.startedAt = (json["startedAt"] as? NSNumber)?.doubleValue ?? 0
         self.pausedTotal = (json["pausedTotal"] as? NSNumber)?.doubleValue ?? 0
         self.pauseStart = (json["pauseStart"] as? NSNumber)?.doubleValue ?? 0

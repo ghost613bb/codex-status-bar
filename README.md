@@ -1,5 +1,7 @@
 # Codex Status Bar
 
+本地构建默认用奶龙的五张表情图显示空闲、思考、执行工具、等待授权和完成。点击菜单栏图标可以在「奶龙」、Accent 和 System 之间切换。替换 `assets/milk-dragon/` 中对应状态的同名 PNG 并重新构建即可换图。下方截图展示上游的经典图标。
+
 A tiny macOS menu bar app that shows the **Codex CLI's live status**: an animated spinner while it is thinking or running a tool, an amber dot when it is awaiting your approval, and the elapsed time of the current turn. It sits next to your battery and clock and stays out of the way — no window, no dock icon, no usage dashboards.
 
 > Built so you can tab away during a long "thinking" stretch and still see, at a glance, whether Codex is working, waiting on you, or done.
@@ -43,7 +45,7 @@ Codex reviews command hooks before it will run them. The first time Codex sees t
 
 1. After installing (below), run `codex` once.
 2. Approve the Codex Status Bar hooks when Codex shows the startup trust review.
-3. Until you approve, **the indicator stays idle** — the hooks do not run, so nothing is written for the app to show.
+3. The desktop fallback can still show a running or recently completed turn. Tool and permission details require the hooks.
 
 Approval is tied to the exact contents of the hooks. **Updating the app can change the hooks, which requires approving them again** on the next `codex` start. This is a one-time step per version, not something you do every session.
 
@@ -76,10 +78,10 @@ The repository ships a Codex plugin manifest under `.codex-plugin/`. Install it 
 
 The hook scripts run locally and make **no network requests**. On each Codex event they read
 `session_id`, the current working directory (only its basename, shown as the project name),
-`tool_name`, and `transcript_path`, and they write status files under `~/.codex/statusbar/`
+and `tool_name`, and they write status files under `~/.codex/statusbar/`
 (`states.d/`, `sessions.d/`). Setting `CODEX_STATUSBAR_DEBUG=1` additionally appends tool
 names and payload keys to `~/.codex/statusbar/hooks.log`. The app itself also appends turn-timeout
-records to `~/.codex/statusbar/app.log`. Nothing leaves your machine.
+records to `~/.codex/statusbar/app.log`. For desktop status the app opens the local `thread_history_1.sqlite` read-only and queries only turn IDs, ordering, status, and timestamps. Nothing leaves your machine.
 
 To remove everything: run the uninstaller (below) and delete `~/.codex/statusbar/`.
 
@@ -87,7 +89,7 @@ To remove everything: run the uninstaller (below) and delete `~/.codex/statusbar
 
 Codex fires hooks on its lifecycle events. Small Node scripts write the current status to per-session files under `~/.codex/statusbar/states.d/`; the menu bar app polls them and renders the spinner, label, and timer.
 
-The `SessionStart` hook launches the app. Codex has no `SessionEnd` event, so the app decides for itself when to leave: it **stays while a `codex` process is running** — a CLI session, `codex exec`, or the app-server that backs the desktop app and the VS Code extension — and **rests quietly (just the icon) when idle**. It quits a few seconds after Codex fully closes (no `codex` process and no recently-active session). So if you keep the Codex desktop app open, the indicator stays too (resting when idle); on a CLI-only machine it comes and goes with your `codex` sessions.
+The `SessionStart` hook launches the app. Codex has no `SessionEnd` event, so the app decides for itself when to leave: it **stays while a `codex` process is running** — a CLI session, `codex exec`, or the app-server that backs the desktop app and the VS Code extension — and **shows 空闲 when idle**. It quits a few seconds after Codex fully closes (no `codex` process and no recently-active session). So if you keep the Codex desktop app open, the indicator stays too (resting when idle); on a CLI-only machine it comes and goes with your `codex` sessions.
 
 The installer merges its hooks into `~/.codex/hooks.json` without touching your other hooks, and backs the file up first (`~/.codex/hooks.json.bak-statusbar`).
 
